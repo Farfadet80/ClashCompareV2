@@ -6,59 +6,69 @@
   <title>ClashCompare — Valider les murs</title>
   <style>
     :root {
-      --bg: #1a1f18;
-      --panel: #242b20;
-      --text: #f2f4ef;
-      --muted: #a7b09c;
-      --ok: #3dcb6c;
-      --bad: #e35d4a;
-      --next: #4c8dff;
-      --line: #6f7a64;
+      --bg: #141814;
+      --panel: #1f261d;
+      --text: #f4f6f0;
+      --muted: #aeb7a4;
+      --ok: #2fbf5e;
+      --bad: #e14b3a;
+      --next: #3f7fff;
+      --wall: #ffb020;
     }
     * { box-sizing: border-box; }
     body {
       margin: 0;
       min-height: 100vh;
       font-family: "Segoe UI", system-ui, sans-serif;
-      background: radial-gradient(1200px 600px at 20% -10%, #2d3828, var(--bg));
+      background: radial-gradient(900px 500px at 15% 0%, #2a3324, var(--bg));
       color: var(--text);
     }
-    header {
-      padding: 1rem 1.25rem 0.5rem;
-      display: flex;
-      justify-content: space-between;
-      gap: 1rem;
-      align-items: baseline;
-      flex-wrap: wrap;
+    header { padding: 1rem 1.25rem 0.35rem; }
+    h1 { margin: 0; font-size: 1.45rem; }
+    .banner {
+      margin: 0.75rem 1.25rem;
+      padding: 0.9rem 1rem;
+      border-radius: 12px;
+      background: #3a2d12;
+      border: 1px solid #8a6a22;
+      color: #ffe7b0;
+      font-size: 1.05rem;
+      font-weight: 650;
+      line-height: 1.35;
     }
-    h1 { margin: 0; font-size: 1.35rem; font-weight: 650; }
-    .muted { color: var(--muted); font-size: 0.95rem; }
     main {
-      display: grid;
-      grid-template-columns: 1fr;
-      gap: 1rem;
-      padding: 0.75rem 1.25rem 1.5rem;
-      max-width: 1200px;
+      max-width: 1100px;
       margin: 0 auto;
+      padding: 0 1.25rem 1.5rem;
+      display: grid;
+      gap: 0.85rem;
     }
+    .meta {
+      display: flex; flex-wrap: wrap; gap: 0.75rem 1.2rem;
+      color: var(--muted);
+    }
+    .meta strong { color: var(--text); font-size: 1.15rem; }
     .stage {
+      position: relative;
       background: var(--panel);
       border: 1px solid #36402f;
       border-radius: 14px;
       overflow: hidden;
-      min-height: 420px;
-      position: relative;
+      min-height: 380px;
     }
-    canvas {
-      display: block;
-      width: 100%;
-      height: auto;
-      background: #11150f;
-    }
+    canvas { display: block; width: 100%; height: auto; background: #0d100c; }
     .empty {
-      position: absolute; inset: 0;
-      display: grid; place-items: center;
-      color: var(--muted); padding: 2rem; text-align: center;
+      position: absolute; inset: 0; display: grid; place-items: center;
+      text-align: center; color: var(--muted); padding: 2rem; font-size: 1.1rem;
+    }
+    .legend {
+      display: flex; gap: 1rem; flex-wrap: wrap; align-items: center;
+      color: var(--muted); font-size: 0.95rem;
+    }
+    .swatch {
+      display: inline-block; width: 18px; height: 12px;
+      border: 3px solid var(--wall); margin-right: 0.35rem; vertical-align: middle;
+      background: rgba(255,176,32,0.25);
     }
     .actions {
       display: grid;
@@ -66,54 +76,47 @@
       gap: 0.75rem;
     }
     button {
-      border: 0;
-      border-radius: 12px;
-      padding: 1rem 0.75rem;
-      font-size: 1.05rem;
-      font-weight: 700;
-      cursor: pointer;
-      color: #fff;
+      border: 0; border-radius: 12px; padding: 1.05rem 0.7rem;
+      font-size: 1.08rem; font-weight: 800; cursor: pointer; color: #fff;
     }
-    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    button:disabled { opacity: 0.4; cursor: not-allowed; }
     #accept { background: var(--ok); }
     #reject { background: var(--bad); }
     #next { background: var(--next); }
-    .meta {
-      display: flex; flex-wrap: wrap; gap: 0.75rem 1.25rem;
-      color: var(--muted); font-size: 0.92rem;
-    }
-    .meta strong { color: var(--text); }
-    .hint { color: var(--muted); font-size: 0.88rem; }
+    #status { color: var(--muted); margin: 0; }
     @media (max-width: 720px) {
       .actions { grid-template-columns: 1fr; }
-      button { padding: 1.1rem; font-size: 1.1rem; }
+      button { font-size: 1.15rem; padding: 1.15rem; }
     }
   </style>
 </head>
 <body>
   <header>
-    <div>
-      <h1>Valider les murs</h1>
-      <p class="muted">Une image. Des boîtes. Trois boutons. Rien d’autre.</p>
-    </div>
-    <p class="muted" id="progress">Chargement…</p>
+    <h1>Valider les murs</h1>
+    <p id="progress" style="color:#aeb7a4;margin:0.35rem 0 0">Chargement…</p>
   </header>
+  <div class="banner" id="banner">
+    Cherche l’étiquette <strong>MUR</strong> + flèche orange sur l’image — c’est ça que tu juges.<br>
+    <strong>Accepter tout</strong> = oui, c’est un mur ·
+    <strong>Rejeter</strong> = non / mauvaise boîte ·
+    <strong>Suivant</strong> = passer.
+  </div>
   <main>
     <div class="meta">
-      <span>Murs proposés <strong id="wall-count">0</strong></span>
-      <span>Fichier <strong id="file-name">—</strong></span>
-      <span>Score <strong id="score">—</strong></span>
+      <span>Murs à juger <strong id="wall-count">0</strong></span>
+      <span>Image <strong id="file-name">—</strong></span>
     </div>
+    <p class="legend"><span class="swatch"></span> Rectangle orange = un mur à valider</p>
     <section class="stage">
       <canvas id="canvas" width="1000" height="600"></canvas>
-      <p class="empty" id="empty">Préparation de la file auto-annotate…</p>
+      <p class="empty" id="empty">Chargement de la file…</p>
     </section>
     <div class="actions">
       <button id="accept" type="button" disabled>Accepter tout</button>
       <button id="reject" type="button" disabled>Rejeter</button>
       <button id="next" type="button" disabled>Suivant</button>
     </div>
-    <p class="hint" id="status">File : auto-annotate (focus murs).</p>
+    <p id="status">File auto-annotate (uniquement images avec murs).</p>
   </main>
   <script src="./wall-validate.js"></script>
 </body>

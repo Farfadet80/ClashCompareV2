@@ -74,8 +74,8 @@ def wall_validate_queue(source: str = "auto-annotate", prefer_walls: bool = True
         boxes = session.get("boxes") or []
         walls = [b for b in boxes if b.get("class_name") == "wall"]
         if prefer_walls and not walls:
-            # garder quand même en fin de file (Jimmy peut skip)
-            pass
+            # Mode Jimmy : uniquement les images où il y a au moins 1 mur à juger
+            continue
         items.append(
             {
                 "session_path": str(session_path.relative_to(ROOT)).replace("\\", "/"),
@@ -96,6 +96,7 @@ def wall_validate_queue(source: str = "auto-annotate", prefer_walls: bool = True
         "count": len(items),
         "items": items,
         "ui": "/training/annotator/wall-validate.html",
+        "help": "Valide seulement les rectangles orange = murs proposés par l'IA.",
     }
 
 
