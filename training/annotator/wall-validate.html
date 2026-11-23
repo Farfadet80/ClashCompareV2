@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>ClashCompare — Valider les murs</title>
+  <style>
+    :root {
+      --bg: #1a1f18;
+      --panel: #242b20;
+      --text: #f2f4ef;
+      --muted: #a7b09c;
+      --ok: #3dcb6c;
+      --bad: #e35d4a;
+      --next: #4c8dff;
+      --line: #6f7a64;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: "Segoe UI", system-ui, sans-serif;
+      background: radial-gradient(1200px 600px at 20% -10%, #2d3828, var(--bg));
+      color: var(--text);
+    }
+    header {
+      padding: 1rem 1.25rem 0.5rem;
+      display: flex;
+      justify-content: space-between;
+      gap: 1rem;
+      align-items: baseline;
+      flex-wrap: wrap;
+    }
+    h1 { margin: 0; font-size: 1.35rem; font-weight: 650; }
+    .muted { color: var(--muted); font-size: 0.95rem; }
+    main {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 1rem;
+      padding: 0.75rem 1.25rem 1.5rem;
+      max-width: 1200px;
+      margin: 0 auto;
+    }
+    .stage {
+      background: var(--panel);
+      border: 1px solid #36402f;
+      border-radius: 14px;
+      overflow: hidden;
+      min-height: 420px;
+      position: relative;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: auto;
+      background: #11150f;
+    }
+    .empty {
+      position: absolute; inset: 0;
+      display: grid; place-items: center;
+      color: var(--muted); padding: 2rem; text-align: center;
+    }
+    .actions {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 0.75rem;
+    }
+    button {
+      border: 0;
+      border-radius: 12px;
+      padding: 1rem 0.75rem;
+      font-size: 1.05rem;
+      font-weight: 700;
+      cursor: pointer;
+      color: #fff;
+    }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    #accept { background: var(--ok); }
+    #reject { background: var(--bad); }
+    #next { background: var(--next); }
+    .meta {
+      display: flex; flex-wrap: wrap; gap: 0.75rem 1.25rem;
+      color: var(--muted); font-size: 0.92rem;
+    }
+    .meta strong { color: var(--text); }
+    .hint { color: var(--muted); font-size: 0.88rem; }
+    @media (max-width: 720px) {
+      .actions { grid-template-columns: 1fr; }
+      button { padding: 1.1rem; font-size: 1.1rem; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>Valider les murs</h1>
+      <p class="muted">Une image. Des boîtes. Trois boutons. Rien d’autre.</p>
+    </div>
+    <p class="muted" id="progress">Chargement…</p>
+  </header>
+  <main>
+    <div class="meta">
+      <span>Murs proposés <strong id="wall-count">0</strong></span>
+      <span>Fichier <strong id="file-name">—</strong></span>
+      <span>Score <strong id="score">—</strong></span>
+    </div>
+    <section class="stage">
+      <canvas id="canvas" width="1000" height="600"></canvas>
+      <p class="empty" id="empty">Préparation de la file auto-annotate…</p>
+    </section>
+    <div class="actions">
+      <button id="accept" type="button" disabled>Accepter tout</button>
+      <button id="reject" type="button" disabled>Rejeter</button>
+      <button id="next" type="button" disabled>Suivant</button>
+    </div>
+    <p class="hint" id="status">File : auto-annotate (focus murs).</p>
+  </main>
+  <script src="./wall-validate.js"></script>
+</body>
+</html>
