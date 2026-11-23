@@ -9,7 +9,8 @@ import tempfile
 import threading
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import unquote
+from datetime import date
+from urllib.parse import parse_qs, unquote, urlparse
 
 ROOT = Path(__file__).resolve().parents[2]
 os.environ.setdefault("YOLO_CONFIG_DIR", str(ROOT))
@@ -31,6 +32,126 @@ from analyze_village import (  # noqa: E402
 ANALYZE_LOCK = threading.Lock()
 MAX_UPLOAD_BYTES = 20 * 1024 * 1024
 INFERENCE_DIR = ROOT / "training" / "runs" / "inference"
+WALL_VALIDATE_SOURCES = {
+    "auto-annotate": ROOT / "training" / "inbox" / "private" / "auto-annotate",
+    "p0-mode-photo": ROOT / "training" / "inbox" / "private" / "p0-mode-photo",
+}
+IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png", ".webp"}
+
+
+def _rel_url(path: Path) -> str:
+    return "/" + path.resolve().relative_to(ROOT.resolve()).as_posix()
+
+
+def wall_validate_queue(source: str = "auto-annotate", prefer_walls: bool = True) -> dict:
+    folder = WALL_VALIDATE_SOURCES.get(source)
+    if folder is None or not folder.is_dir():
+        return {"source": source, "items": [], "error": f"source inconnue ou vide: {source}"}
+    items = []
+    for session_path in sorted(folder.glob("*.session.json")):
+        try:
+            session = json.loads(session_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        meta = session.get("metadata") or {}
+        image_meta = session.get("image") or {}
+        image_name = str(image_meta.get("name") or "")
+        if not image_name:
+            continue
+        image_path = session_path.with_name(image_name)
+        if not image_path.is_file() or image_path.suffix.lower() not in IMAGE_SUFFIXES:
+            # essayer stem + suffixes courants
+            found = None
+            for suffix in (".jpg", ".jpeg", ".png", ".webp"):
+                candidate = session_path.with_suffix(suffix)
+                if candidate.is_file():
+                    found = candidate
+                    break
+            if found is None:
+                continue
+            image_path = found
+            image_name = found.name
+        boxes = session.get("boxes") or []
+        walls = [b for b in boxes if b.get("class_name") == "wall"]
+        if prefer_walls and not walls:
+            # garder quand même en fin de file (Jimmy peut skip)
+            pass
+        items.append(
+            {
+                "session_path": str(session_path.relative_to(ROOT)).replace("\\", "/"),
+                "session_name": session_path.name,
+                "image_name": image_name,
+                "image_url": _rel_url(image_path),
+                "village_confidence": meta.get("village_confidence"),
+                "quality_flags": meta.get("quality_flags") or [],
+                "wall_count": len(walls),
+                "boxes": boxes,
+                "exhaustive": bool(meta.get("exhaustive")),
+            }
+        )
+    if prefer_walls:
+        items.sort(key=lambda row: (-int(row.get("wall_count") or 0), row["session_name"]))
+    return {
+        "source": source,
+        "count": len(items),
+        "items": items,
+        "ui": "/training/annotator/wall-validate.html",
+    }
+
+
+def wall_validate_decision(session_rel: str, action: str) -> dict:
+    if action not in {"accept", "reject", "skip"}:
+        raise ValueError("action doit être accept|reject|skip")
+    session_path = (ROOT / session_rel).resolve()
+    private_root = (ROOT / "training" / "inbox" / "private").resolve()
+    if private_root not in session_path.parents and session_path.parent != private_root:
+        raise ValueError("session hors inbox privée")
+    if not session_path.is_file() or session_path.suffix != ".json":
+        raise ValueError("session introuvable")
+    session = json.loads(session_path.read_text(encoding="utf-8"))
+    meta = dict(session.get("metadata") or {})
+    # jamais exhaustive ici — validation Jimmy ≠ annotation exhaustive village
+    meta["exhaustive"] = False
+    meta["draft"] = True
+    meta["wall_validate_ui"] = True
+    meta["wall_validate_on"] = date.today().isoformat()
+    accepted = 0
+    rejected = 0
+    if action != "skip":
+        boxes = []
+        for box in session.get("boxes") or []:
+            box = dict(box)
+            if box.get("class_name") == "wall":
+                if action == "accept":
+                    box["status"] = "accepted"
+                    box["review_note"] = (
+                        (box.get("review_note") or "") + " | wall-validate: accepté Jimmy"
+                    ).strip(" |")
+                    accepted += 1
+                else:
+                    box["status"] = "rejected"
+                    box["review_note"] = (
+                        (box.get("review_note") or "") + " | wall-validate: rejeté Jimmy"
+                    ).strip(" |")
+                    rejected += 1
+            boxes.append(box)
+        session["boxes"] = boxes
+        meta["wall_validate_last_action"] = action
+    else:
+        meta["wall_validate_last_action"] = "skip"
+    session["metadata"] = meta
+    if action != "skip":
+        session_path.write_text(
+            json.dumps(session, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+        )
+    return {
+        "ok": True,
+        "action": action,
+        "session_path": str(session_path.relative_to(ROOT)).replace("\\", "/"),
+        "walls_accepted": accepted,
+        "walls_rejected": rejected,
+        "exhaustive": False,
+    }
 
 
 def parse_multipart_image(headers, body: bytes) -> tuple[bytes, str]:
@@ -85,7 +206,8 @@ class Handler(SimpleHTTPRequestHandler):
         self.end_headers()
 
     def do_GET(self) -> None:
-        path = self.path.split("?", 1)[0]
+        parsed = urlparse(self.path)
+        path = parsed.path
         if path == "/api/health":
             self._json(
                 200,
@@ -101,13 +223,41 @@ class Handler(SimpleHTTPRequestHandler):
                     "level_classifiers": sorted(PRODUCTION_LEVEL_CLASSIFIERS),
                     "experimental_level_classifiers": sorted(EXPERIMENTAL_LEVEL_CLASSIFIERS),
                     "inference_policy": "baseline-conf25",
+                    "wall_validate_ui": "/training/annotator/wall-validate.html",
                 },
             )
+            return
+        if path == "/api/wall-validate/queue":
+            query = parse_qs(parsed.query)
+            source = (query.get("source") or ["auto-annotate"])[0]
+            prefer = (query.get("prefer_walls") or ["1"])[0] not in {"0", "false", "False"}
+            self._json(200, wall_validate_queue(source=source, prefer_walls=prefer))
+            return
+        if path in {"/training/annotator/wall-validate", "/training/annotator/wall-validate/"}:
+            self.send_response(302)
+            self.send_header("Location", "/training/annotator/wall-validate.html")
+            self.end_headers()
             return
         super().do_GET()
 
     def do_POST(self) -> None:
-        if self.path.split("?", 1)[0] != "/api/analyze":
+        path = self.path.split("?", 1)[0]
+        if path == "/api/wall-validate/decision":
+            length = int(self.headers.get("Content-Length") or 0)
+            if length <= 0 or length > 2 * 1024 * 1024:
+                self._json(400, {"error": "payload invalide"})
+                return
+            try:
+                payload = json.loads(self.rfile.read(length).decode("utf-8"))
+                result = wall_validate_decision(
+                    str(payload.get("session_path") or ""),
+                    str(payload.get("action") or ""),
+                )
+                self._json(200, result)
+            except Exception as exc:  # noqa: BLE001
+                self._json(400, {"error": str(exc)})
+            return
+        if path != "/api/analyze":
             self._json(404, {"error": "route inconnue"})
             return
         length = int(self.headers.get("Content-Length") or 0)
@@ -157,7 +307,8 @@ def main() -> None:
     load_detector(PROJECT_ROOT / "models" / "building-detector.pt")
     server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     print(f"ClashCompare: http://127.0.0.1:{port}/", flush=True)
-    print("POST /api/analyze  GET /api/health", flush=True)
+    print(f"Wall validate: http://127.0.0.1:{port}/training/annotator/wall-validate.html", flush=True)
+    print("POST /api/analyze  GET /api/health  GET/POST /api/wall-validate/*", flush=True)
     server.serve_forever()
 
 
